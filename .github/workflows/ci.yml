@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Run unit tests
+        run: uv run python -m unittest discover -s tests -v
+      - name: Build wheel and test out-of-repo offline demo replay
+        run: |
+          uv build --wheel --out-dir /tmp/unanchor-dist
+          uv venv /tmp/unanchor-test-venv
+          uv pip install --python /tmp/unanchor-test-venv/bin/python --no-deps /tmp/unanchor-dist/unanchor-*.whl
+          cd /tmp
+          /tmp/unanchor-test-venv/bin/unanchor check
+          /tmp/unanchor-test-venv/bin/unanchor demo --case progress-storm | head -n 8
+          /tmp/unanchor-test-venv/bin/unanchor demo --case durable-checkpoint | head -n 8
+          /tmp/unanchor-test-venv/bin/unanchor demo --case baseline | head -n 8
