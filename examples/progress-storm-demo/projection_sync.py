@@ -1,21 +1,20 @@
-"""Synthetic ProjectionSyncService that refetches 3 times and crashes on VersionChangedError."""
+"""Synthetic ProjectionSyncService with real SQLite statement tracing on its mirror DB."""
 
 from __future__ import annotations
 
 import json
 import sqlite3
-import time
 from typing import Callable
 
 from store import ConversationStore
 
 
 class VersionChangedError(RuntimeError):
-    """Raised when global thread.revision mutates across the 3 sequential refetch RPCs."""
+    """Raised when global thread.revision mutates across the 3 sequential refetch calls."""
 
 
 class FatalProjectionCrash(RuntimeError):
-    """Simulates session/projection process terminating with exit code 1 after 3 retries."""
+    """Simulates projection service terminating with exit code 1 after 3 retries."""
 
 
 class ProjectionSyncService:
@@ -32,6 +31,7 @@ class ProjectionSyncService:
         self._between_rpc_hook = between_rpc_hook
         self._conn = sqlite3.connect(db_path, check_same_thread=False)
         self._init_schema()
+        self._core.stats.attach(self._conn)
         self.pushed_to_ui: list[dict[str, object]] = []
 
     def _init_schema(self) -> None:
@@ -118,6 +118,3 @@ class ProjectionSyncService:
             (thread_id, json.dumps(snapshot)),
         )
         self._conn.commit()
-        self._core.stats.writes += 2 + len(snapshot["items"])  # type: ignore[arg-type]
-        self._core.stats.reads += 2
-        _ = time.monotonic()

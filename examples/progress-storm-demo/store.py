@@ -1,4 +1,4 @@
-"""Synthetic single-machine ConversationStore with over-engineered progress persistence."""
+"""Synthetic single-machine ConversationStore with real SQLite statement tracing."""
 
 from __future__ import annotations
 
@@ -12,10 +12,22 @@ from typing import Callable
 
 @dataclass
 class SqlStats:
+    """Measured SQLite statement counts recorded via sqlite3.set_trace_callback."""
+
     reads: int = 0
     writes: int = 0
     version_bumps: int = 0
-    rpcs: int = 0
+    simulated_rpcs: int = 0
+
+    def attach(self, conn: sqlite3.Connection) -> None:
+        def _trace(sql: str) -> None:
+            head = sql.lstrip().split(None, 1)[0].upper() if sql.strip() else ""
+            if head == "SELECT":
+                self.reads += 1
+            elif head in ("INSERT", "UPDATE", "DELETE", "REPLACE"):
+                self.writes += 1
+
+        conn.set_trace_callback(_trace)
 
 
 class ConversationStore:
@@ -28,6 +40,7 @@ class ConversationStore:
         self.stats = stats if stats is not None else SqlStats()
         self._subscribers: list[Callable[[dict[str, object]], None]] = []
         self._init_schema()
+        self.stats.attach(self._conn)
 
     def _init_schema(self) -> None:
         with self._lock:
@@ -79,7 +92,6 @@ class ConversationStore:
                 (turn_id, thread_id, now),
             )
             self._conn.commit()
-            self.stats.writes += 2
 
     def record_tool_started(self, thread_id: str, turn_id: str, item_id: str, tool_name: str) -> int:
         event = self._write_item_change(
@@ -98,7 +110,7 @@ class ConversationStore:
         return int(event["seq"])
 
     def record_tool_progress(self, thread_id: str, turn_id: str, item_id: str, progress_text: str) -> int:
-        """Over-engineered: writes ephemeral progress to DB and bumps global thread.revision."""
+        """Persists ephemeral progress to SQLite and bumps global thread.revision."""
         event = self._write_item_change(
             thread_id=thread_id,
             turn_id=turn_id,
@@ -136,7 +148,6 @@ class ConversationStore:
         with self._lock:
             self._conn.execute("SELECT revision FROM threads WHERE thread_id = ?", (thread_id,)).fetchone()
             self._conn.execute("SELECT status FROM turns WHERE turn_id = ?", (turn_id,)).fetchone()
-            self.stats.reads += 2
 
             self._conn.execute(sql, params)
             self._conn.execute("UPDATE turns SET updated_at = ? WHERE turn_id = ?", (now, turn_id))
@@ -149,7 +160,6 @@ class ConversationStore:
                 (thread_id, event_type, item_id),
             )
             self._conn.commit()
-            self.stats.writes += 4
             self.stats.version_bumps += 1
             return {
                 "seq": cur.lastrowid,
@@ -162,11 +172,10 @@ class ConversationStore:
         for fn in list(self._subscribers):
             fn(event)
 
-    # Three separate RPC-like read endpoints that each see their own point-in-time revision
+    # Three separate read endpoints that each observe their own point-in-time revision
     def read_thread(self, thread_id: str) -> dict[str, object]:
         with self._lock:
-            self.stats.rpcs += 1
-            self.stats.reads += 1
+            self.stats.simulated_rpcs += 1
             row = self._conn.execute(
                 "SELECT thread_id, revision, updated_at FROM threads WHERE thread_id = ?",
                 (thread_id,),
@@ -175,8 +184,7 @@ class ConversationStore:
 
     def list_turns(self, thread_id: str) -> dict[str, object]:
         with self._lock:
-            self.stats.rpcs += 1
-            self.stats.reads += 2
+            self.stats.simulated_rpcs += 1
             thread_row = self._conn.execute(
                 "SELECT revision FROM threads WHERE thread_id = ?",
                 (thread_id,),
@@ -192,8 +200,7 @@ class ConversationStore:
 
     def read_items(self, thread_id: str) -> dict[str, object]:
         with self._lock:
-            self.stats.rpcs += 1
-            self.stats.reads += 2
+            self.stats.simulated_rpcs += 1
             thread_row = self._conn.execute(
                 "SELECT revision FROM threads WHERE thread_id = ?",
                 (thread_id,),

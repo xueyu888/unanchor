@@ -1,4 +1,4 @@
-"""RedCard: Break context gravity in AI coding agents."""
+"""Unanchor: Break context gravity in AI coding agents."""
 
 from .models import (
     AuditConfig,
@@ -10,7 +10,7 @@ from .models import (
     VerifyArtifact,
     XRayArtifact,
 )
-from .pipeline import RedcardPipeline
+from .pipeline import UnanchorPipeline
 
 __version__ = "0.1.0"
 
@@ -21,7 +21,7 @@ __all__ = [
     "CleanSlateArtifact",
     "IsolationAuditReport",
     "StageTrace",
-    "RedcardPipeline",
+    "UnanchorPipeline",
     "VerifyArtifact",
     "XRayArtifact",
     "__version__",
